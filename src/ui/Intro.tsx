@@ -12,13 +12,14 @@ import { starAltitude } from '../engine/sky';
 import { CrewBriefing } from './CrewBriefing';
 
 export function useTypewriter(text: string, cps = 55) {
-  const [n, setN] = useState(0);
+  // The count belongs to one text, so a new line never shows whole for a frame before it types.
+  const [typed, setTyped] = useState({ text, n: 0 });
+  const n = typed.text === text ? typed.n : 0;
   useEffect(() => {
-    setN(0);
-    const id = setInterval(() => setN((k) => (k >= text.length ? k : k + 2)), 1000 / cps);
+    const id = setInterval(() => setTyped((p) => (p.text !== text ? { text, n: 2 } : p.n >= text.length ? p : { text, n: p.n + 2 })), 1000 / cps);
     return () => clearInterval(id);
   }, [text, cps]);
-  return { shown: presentation.reducedMotion ? text : text.slice(0, n), done: presentation.reducedMotion || n >= text.length, finish: () => setN(text.length) };
+  return { shown: presentation.reducedMotion ? text : text.slice(0, n), done: presentation.reducedMotion || n >= text.length, finish: () => setTyped({ text, n: text.length }) };
 }
 
 export function Intro() {
