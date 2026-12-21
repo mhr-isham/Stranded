@@ -2,6 +2,9 @@
 // the entry blackout and the Day 1 card. All of them read the flight
 // clock; none of them change the flight physics.
 
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+
 export const COLD = { log1: 0.6, echo1: 3, log2: 8, echo2: 10.5, flash: 12.5, title: 15, titleEnd: 17.4, end: 19 };
 
 const LOG1 = 'FOLD TRANSIT · T+00:41:12 · CRYO 4/4 · NAV: ECHO';
@@ -10,12 +13,28 @@ const LOG2 = 'BEACON HANDSHAKE · AUTOMATIC FRAME ACCEPTED';
 const typed = (text: string, since: number) => text.slice(0, Math.max(0, Math.floor(since * 42)));
 
 /** Letterbox, telemetry log, subtitles, the white flash and the title card. */
-export function ColdOpen({ t, onSkip, reducedMotion = false }: { t: number; onSkip: () => void; reducedMotion?: boolean }) {
-  const flash = (t >= COLD.flash && t < COLD.flash + 0.9 ? 1 - (t - COLD.flash) / 0.9 : 0) * (reducedMotion ? 0.2 : 1);
+export function ColdOpen({ clock, cutsToCabin, onSkip, reducedMotion = false }: { clock: () => number | undefined; cutsToCabin: boolean; onSkip: () => void; reducedMotion?: boolean }) {
+  // Read the flight clock every frame. The shared HUD updates ten times a second, which
+  // showed the outside shot for a moment before the flash and made the fades step.
+  const [t, setT] = useState(() => clock() ?? 0);
+  const read = useRef(clock); read.current = clock;
+  useEffect(() => {
+    let id = 0;
+    const tick = () => {
+      const now = read.current();
+      if (now !== undefined) flushSync(() => setT(now));
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, []);
+  // White starts a frame or two before the cut, so it always covers it.
+  const flash = (t >= COLD.flash - 0.05 && t < COLD.flash + 0.9 ? Math.min(1, 1 - (t - COLD.flash) / 0.9) : 0) * (reducedMotion ? 0.2 : 1);
   const title = t >= COLD.title && t < COLD.titleEnd;
-  const sub = t >= COLD.echo1 && t < COLD.echo1 + 4.6 ? 'Fold exit in twenty seconds. Nothing for you to do, Navigator.'
+  const sub = t >= COLD.echo1 && t < COLD.echo1 + 4.6 ? 'Fold exit in ten seconds. Nothing for you to do, Navigator.'
     : t >= COLD.echo2 && t < COLD.flash ? '…That isn’t our frame.' : '';
-  const bars = t < COLD.end - 0.8 ? 1 : Math.max(0, (COLD.end - t) / 0.8);
+  // The bars open only when the player takes the controls next; the cabin keeps its own.
+  const bars = cutsToCabin || t < COLD.end - 0.8 ? 1 : Math.max(0, (COLD.end - t) / 0.8);
   return (
     <div className="cold-open" aria-live="polite">
       <div className="letterbox top" style={{ transform: `scaleY(${bars})` }} />

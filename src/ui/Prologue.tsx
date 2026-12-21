@@ -101,6 +101,8 @@ const SITE_TEXT: Record<SiteKind, string> = {
 };
 
 const ENTRY_TOP = 120_000;
+/** Longest the cold open waits for the 3D cabin before it plays in 2D, s. */
+const COLD_WAIT = 12;
 /** Opening: the landing after entry plays by itself in this many seconds. */
 const AUTO_LAND = 9;
 /** Seconds after touchdown when "Day 1" shows and when the camp choice appears. The 3D landing first opens the door. */
@@ -290,6 +292,8 @@ export function Prologue({ arrival = false, hop = false }: { arrival?: boolean; 
   const descent3d = useRef<LandingScene3D | null>(null);
   const [lost3d, setLost3d] = useState(false);
   const use3D = useMemo(() => opening && want3D(), [opening]) && !lost3d;
+  /** Seconds the cold open has waited for the 3D cabin. */
+  const coldWait = useRef(0);
   const drop3D = () => { scene3d.current?.dispose(); scene3d.current = null; descent3d.current?.dispose(); descent3d.current = null; setLost3d(true); };
   useEffect(() => {
     if (!use3D || !host3d.current) return;
@@ -302,8 +306,8 @@ export function Prologue({ arrival = false, hop = false }: { arrival?: boolean; 
           stars: starCatalog(sys.seed, 2600), milky: milkyWay(sys.seed), seed: sys.seed, reducedMotion, low: lightGraphics(), onLost: () => setTimeout(drop3D),
         });
         if (sim.current.stage === 'cabin' || (cabinStart && sim.current.cold !== undefined)) scene3d.current.prepareWake();
-      } catch { scene3d.current = null; }
-    });
+      } catch { drop3D(); }
+    }).catch(() => { if (live) drop3D(); }); // no 3D file or no GPU: play the whole opening in 2D
     return () => { live = false; scene3d.current?.dispose(); scene3d.current = null; };
   }, [use3D]); // eslint-disable-line react-hooks/exhaustive-deps
   const recoveredControls = !hop ? s.runtimeSnapshots?.[s.phase] as { risk?: number; gaveControl?: boolean; scan?: { fromX: number; sites: LandingSite[] } | null; waypoint?: LandingSite | null; line?: string } | undefined : undefined;
@@ -688,6 +692,12 @@ export function Prologue({ arrival = false, hop = false }: { arrival?: boolean; 
   function update(dt: number) {
     if (controls.paused || assistDialog) return;
     const S = sim.current;
+    // Hold on black until the 3D cabin is ready, so the 2D window never shows first. Too slow: play it in 2D.
+    if (use3D && !scene3d.current && S.cold !== undefined && S.cold < COLD.flash) {
+      coldWait.current += dt;
+      if (coldWait.current > COLD_WAIT) drop3D();
+      return;
+    }
     const u = input.current;
     const steering = u.left || u.right;
     const turn = ((u.right ? 1 : 0) - (u.left ? 1 : 0)) * flightSensitivity(s.settings.flightSensitivity);
@@ -1117,6 +1127,7 @@ export function Prologue({ arrival = false, hop = false }: { arrival?: boolean; 
     if (cabin3d) { scene3d.current!.fold(S.cold!, now, Math.min(0.05, dt)); ctx.clearRect(0, 0, w, h); return; }
     if (space3d) { draw3D(ctx, w, h, dpr, dt, now, S); return; }
     if (ground3dNow) { drawDescent3D(ctx, w, h, dt, now, S); return; }
+    if (use3D && !scene3d.current && S.cold !== undefined && S.cold < COLD.flash) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h); return; }
     if (S.cold !== undefined && S.cold < COLD.flash) drawFold(ctx, w, h, now, S.cold);
     else if (S.stage === 'tumble' || S.stage === 'stabilize' || S.stage === 'deorbit') drawSpace(ctx, w, h, dpr, now, S);
     else if (S.stage === 'entry') { thrusterSound(S); drawEntry(ctx, w, h, dpr, now, S); }
@@ -1828,7 +1839,7 @@ export function Prologue({ arrival = false, hop = false }: { arrival?: boolean; 
       <CanvasView draw={draw} transparent={use3D} />
       <div className={`flight-caption-slot${coldOn || inCabin ? ' cold-hidden' : ''}`} data-feedback-slot role="region" aria-label="Flight feedback" tabIndex={0} />
       {!opening && <div className="flight-view-label">{stage==='landed'?'Touchdown · local terrain':'Live flight · external guidance view · craft enlarged'}</div>}
-      {coldOn && <ColdOpen t={hud.cold} onSkip={endCold} reducedMotion={reducedMotion} />}
+      {coldOn && <ColdOpen clock={() => sim.current.cold} cutsToCabin={cabinStart} onSkip={endCold} reducedMotion={reducedMotion} />}
       {inCabin && !coldOn && <CabinHud phase={hud.wake.phase} t={hud.wake.t} pull={hud.wake.pull} calls={hud.wake.calls.length} gaps={hud.wake.calls.slice(1).map((c, i) => c - hud.wake.calls[i])}
         line={line} paused={controls.paused} toggleHolds={s.accessibility.toggleHolds}
         onHold={(on) => { cabinInput.current.hold = on; }} onCall={() => { cabinInput.current.call = true; }} onSkip={startBurnShot} onPause={() => controls.pause(true)} />}

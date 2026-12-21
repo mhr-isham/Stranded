@@ -57,7 +57,7 @@ Format: **PICTURE** / **SOUND** / *ECHO lines*. ECHO's voice is restrained and e
 
 **SOUND.** Ship hum. A single low organ note, barely there.
 
-*ECHO: Fold exit in twenty seconds. Nothing for you to do, Navigator.*
+*ECHO: Fold exit in ten seconds. Nothing for you to do, Navigator.*
 
 **PICTURE.** The log adds a line, in the same calm type as the others: `BEACON HANDSHAKE · AUTOMATIC FRAME ACCEPTED`. Nothing happens for two seconds. Hold on it.
 
